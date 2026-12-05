@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { supabase } from '../lib/supabase'
+import { pwnedCount } from '../lib/password'
 import AuthLayout from '../components/AuthLayout'
 import Icon from '../components/Icon'
 import { Alert, Logo } from '../components/ui'
@@ -37,6 +38,14 @@ export default function NewPassword({
     if (pw.length < 8) return setError('Пароль закороткий — мінімум 8 символів')
     setBusy(true)
     setError(null)
+    // захист від зламаних паролів: пароль не має бути в базі витоків
+    const leaked = await pwnedCount(pw)
+    if (leaked) {
+      setBusy(false)
+      return setError(
+        `Цей пароль знайдено в базах зламаних паролів (${leaked.toLocaleString('uk-UA')} разів) — його легко підібрати. Придумайте інший.`,
+      )
+    }
     const { error } = await supabase.auth.updateUser({ password: pw })
     if (!error && afterSave) {
       try {
@@ -94,6 +103,7 @@ export default function NewPassword({
                 </li>
               ))}
             </ul>
+            <p className="small muted">Пароль перевіряється за базою зламаних паролів — поширені й злиті паролі не приймаються.</p>
             {error && <Alert kind="err">{error}</Alert>}
             <button className="btn primary lg block" disabled={busy}>{busy ? 'Збереження…' : 'Зберегти пароль'}</button>
             {onCancel && (

@@ -21,3 +21,28 @@ export function rpcError(message: string): string {
   const key = Object.keys(RPC_ERRORS).find((k) => message.includes(k))
   return key ? RPC_ERRORS[key] : message
 }
+
+/**
+ * Перевірка пароля за базою витоків HaveIBeenPwned (k-анонімність): у мережу йдуть лише перші 5 символів
+ * SHA-1-хешу, сам пароль і повний хеш нікуди не надсилаються. Повертає, скільки разів пароль траплявся у витоках
+ * (0 — не знайдено), або null, якщо сервіс недоступний (тоді перевірку пропускаємо, щоб не блокувати зміну пароля).
+ */
+export async function pwnedCount(password: string): Promise<number | null> {
+  try {
+    const digest = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(password))
+    const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase()
+    const ctl = new AbortController()
+    const t = setTimeout(() => ctl.abort(), 6000)
+    const r = await fetch(`https://api.pwnedpasswords.com/range/${hex.slice(0, 5)}`, { signal: ctl.signal })
+    clearTimeout(t)
+    if (!r.ok) return null
+    const suffix = hex.slice(5)
+    for (const line of (await r.text()).split('\n')) {
+      const [s, n] = line.trim().split(':')
+      if (s === suffix) return Number(n) || 0
+    }
+    return 0
+  } catch {
+    return null
+  }
+}
