@@ -7,7 +7,6 @@ import Icon from '../components/Icon'
 import { Alert, Skeleton, useConfirm, useToast } from '../components/ui'
 import { addN, gFmt, gramsBasis, kcalFmt, ZERO } from '../lib/nutrition'
 import { ingredientCost, uah } from '../lib/cost'
-import StoreTotals, { type CostLine } from '../components/StoreTotals'
 
 type Line = { key: string; product: string; gross: string; net: string; unit: Unit }
 let seq = 0
@@ -84,11 +83,6 @@ export default function DishEdit() {
   const filled = lines.filter((l) => l.product.trim())
   const noPrice = filled.filter((l) => lineCost(l) == null).length
   const portionCost = filled.reduce((s, l) => s + (lineCost(l) ?? 0), 0)
-  // склад порції для порівняння цін магазинів (продукти, яких ще немає в довіднику, не враховуються)
-  const portionLines: CostLine[] = filled
-    .map((l) => ({ p: byName.get(l.product.trim().toLowerCase()), l }))
-    .filter((x) => !!x.p)
-    .map(({ p, l }) => ({ product_id: p!.id, unit: l.unit, gross: n(l.gross), net: n(l.net) }))
   const priceSrc = (() => {
     const c = new Map<string, number>()
     for (const { p } of filled.map((l) => ({ p: byName.get(l.product.trim().toLowerCase()) })))
@@ -249,7 +243,6 @@ export default function DishEdit() {
               <div className="kbzv">
                 {noPrice ? <span className="warn-text">без ціни: {noPrice}</span> : `за 1 порцію${priceSrc ? ` · ціни ${calcStore === 'Середня' ? 'середні' : calcStore || priceSrc}` : ''}`}
               </div>
-              <StoreTotals lines={portionLines} exclude={calcStore || priceSrc} />
             </div>
           </div>
           {noNutr > 0 && (
