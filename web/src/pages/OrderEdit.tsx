@@ -9,7 +9,7 @@ import CategoryChips from '../components/CategoryChips'
 import NutritionCard from '../components/NutritionCard'
 import { addN, gFmt, kcalFmt, ZERO, type DishNutr } from '../lib/nutrition'
 import { catOf, categoryCounts, dishMatches, NO_CAT, norm } from '../lib/search'
-import { averagePrice, ingredientCost, priceDate, uah } from '../lib/cost'
+import { ingredientCost, priceDate, uah } from '../lib/cost'
 import { exportPurchaseXlsx } from '../lib/exportPurchase'
 
 /** Порядок відділів у списку закупки — як маршрут магазином/ринком. */
@@ -638,12 +638,7 @@ function PurchaseTab({ order }: { order: Order }) {
       ])
       const m = new Map<number, Record<string, StorePrice>>()
       for (const x of list) m.set(x.product_id, { ...(m.get(x.product_id) ?? {}), [x.store]: x })
-      // «Середня» — середнє арифметичне цін магазинів (без ручних), як у режимі розрахунку «Середня по магазинах»
-      for (const [id, rec] of m) {
-        const a = averagePrice(rec, STORES, id)
-        if (a) rec['Середня'] = a
-      }
-      const stores = [...STORES, 'Середня', ...(list.some((x) => x.store === 'Вручну') ? ['Вручну'] : [])]
+      const stores = [...STORES, ...(list.some((x) => x.store === 'Вручну') ? ['Вручну'] : [])]
       await exportPurchaseXlsx({ order, rows: ordered, category: cat, calc: prices, storePrices: m, stores, calcStore: st?.value ?? calcSrc })
     } catch (e) {
       toast(`Не вдалося створити Excel: ${errText(e)}`, 'err')

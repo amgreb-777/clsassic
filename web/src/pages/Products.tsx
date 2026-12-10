@@ -24,7 +24,6 @@ type Row = Product & { dish_ingredients: { count: number }[] }
 
 /** Магазини, ціни яких показуємо колонками */
 const STORES = ['METRO', 'Сільпо', 'NOVUS', 'Auchan', 'MegaMarket']
-const AVG = 'Середня'
 type View = 'prices' | 'nutr'
 
 const fmtD = (d: string | null) => (d ? new Date(d + 'T00:00:00').toLocaleDateString('uk-UA') : '')
@@ -71,7 +70,7 @@ function StoreCell({ sp, calc, best, used }: { sp?: StorePrice; calc: boolean; b
     </>
   )
   return (
-    <td className={`num store-cell hide-sm${calc ? ' calc' : ''}${used ? ' used' : ''}${sp.store === 'Середня' ? ' avg' : ''}`} title={title}>
+    <td className={`num store-cell hide-sm${calc ? ' calc' : ''}${used ? ' used' : ''}`} title={title}>
       {sp.url ? <a href={sp.url} target="_blank" rel="noreferrer">{body}</a> : body}
     </td>
   )
@@ -96,13 +95,7 @@ export default function Products({ isAdmin }: { isAdmin: boolean }) {
     if (!rows) return
     setExporting(true)
     try {
-      const withAvg = new Map(
-        rows.map((p) => {
-          const a = avgOf(p.id)
-          return [p.id, { ...(sp.get(p.id) ?? {}), ...(a ? { [AVG]: a } : {}) }] as const
-        }),
-      )
-      await exportPricesXlsx({ products: sortRows(rows), prices: withAvg, stores: cols, calcStore })
+      await exportPricesXlsx({ products: sortRows(rows), prices: sp, stores: cols, calcStore })
     } catch (e) {
       toast(`Не вдалося створити Excel: ${errText(e)}`, 'err')
     } finally {
@@ -260,29 +253,8 @@ export default function Products({ isAdmin }: { isAdmin: boolean }) {
   const noPriceCount = (rows ?? []).filter(noPrice).length
   const pricedAt = priceDate([...sp.values()].flatMap((r) => Object.values(r).map((x) => ({ price_at: x.collected_at }))))
   const hasManual = [...sp.values()].some((r) => r['Вручну'])
-  // «Середня» — віртуальна колонка: середнє арифметичне цін магазинів (без ручних), як у режимі «Середня по магазинах»
-  const cols = [...STORES, AVG, ...(hasManual ? ['Вручну'] : [])]
-  const avgOf = (id: number): StorePrice | undefined => {
-    const r = sp.get(id)
-    if (!r) return undefined
-    const xs = STORES.map((st) => r[st]).filter((x): x is StorePrice => !!x && (x.price_kg != null || x.price_pcs != null))
-    if (!xs.length) return undefined
-    const mean = (vs: number[]) => (vs.length ? Math.round((vs.reduce((a, b) => a + b, 0) / vs.length) * 100) / 100 : null)
-    const kgs = xs.filter((x) => x.price_kg != null).map((x) => Number(x.price_kg))
-    const pcs = xs.filter((x) => x.price_pcs != null).map((x) => Number(x.price_pcs))
-    return {
-      product_id: id,
-      store: AVG,
-      price_kg: mean(kgs),
-      price_pcs: mean(pcs),
-      item: `середня з ${xs.length} магаз.: ${xs.map((x) => x.store).join(', ')}`,
-      pack: null,
-      url: null,
-      note: null,
-      collected_at: xs.map((x) => x.collected_at).sort().pop() ?? '',
-    }
-  }
-  const cellOf = (id: number, st: string) => (st === AVG ? avgOf(id) : sp.get(id)?.[st])
+  const cols = [...STORES, ...(hasManual ? ['Вручну'] : [])]
+  const cellOf = (id: number, st: string) => sp.get(id)?.[st]
   const storeCount = (st: string) => [...sp.values()].filter((r) => r[st] && (r[st].price_kg != null || r[st].price_pcs != null)).length
   // найнижча ціна за кг серед магазинів (якщо цін щонайменше дві)
   const bestStore = (id: number) => {
@@ -371,7 +343,6 @@ export default function Products({ isAdmin }: { isAdmin: boolean }) {
               {STORES.map((st) => (
                 <option key={st} value={st}>{st} ({storeCount(st)})</option>
               ))}
-              <option value="Середня">Середня по магазинах</option>
             </select>
           ) : (
             <b>{calcStore}</b>
@@ -471,13 +442,11 @@ export default function Products({ isAdmin }: { isAdmin: boolean }) {
                             ? 'Ця ціна йде в собівартість і закупку (якщо немає ручної)'
                             : st === 'Вручну'
                               ? 'Ручна ціна має перевагу над усіма магазинами'
-                              : st === AVG
-                                ? 'Середнє арифметичне цін магазинів, де продукт знайдено (без ручних цін)'
-                                : undefined
+                              : undefined
                         }
                       >
                         <span>
-                          {st === AVG ? 'Середня ціна' : st}
+                          {st}
                           {st === calcStore && <span className="calc-tag">розрахунок</span>}
                           {st === 'Вручну' && <span className="calc-tag">пріоритет</span>}
                         </span>
