@@ -7,9 +7,10 @@ import Icon from '../components/Icon'
 import { Alert, Empty, Logo, SearchInput, Skeleton, useToast } from '../components/ui'
 import CategoryChips from '../components/CategoryChips'
 import NutritionCard from '../components/NutritionCard'
+import StoreTotals, { type CostLine } from '../components/StoreTotals'
 import { addN, gFmt, kcalFmt, ZERO, type DishNutr } from '../lib/nutrition'
 import { catOf, categoryCounts, dishMatches, NO_CAT, norm } from '../lib/search'
-import { ingredientCost, priceDate, uah } from '../lib/cost'
+import { averagePrice, ingredientCost, priceDate, uah } from '../lib/cost'
 import { exportPurchaseXlsx } from '../lib/exportPurchase'
 
 /** Порядок відділів у списку закупки — як маршрут магазином/ринком. */
@@ -175,10 +176,39 @@ export default function OrderEdit() {
     return d && (!m || d > m) ? d : m
   }, null)
 
+  // склад обраних страв — щоб порахувати вартість меню в кожному магазині
+  const [menuIngs, setMenuIngs] = useState<Pick<Ingredient, 'dish_id' | 'product_id' | 'gross' | 'net' | 'unit'>[]>([])
   const [calcStore, setCalcStore] = useState('')
+  const dishIdsKey = selected.map((x) => x.dish.id).sort((a, b) => a - b).join(',')
+  useEffect(() => {
+    if (!dishIdsKey) return
+    let cancelled = false
+    fetchAll<Pick<Ingredient, 'dish_id' | 'product_id' | 'gross' | 'net' | 'unit'>>((f, t) =>
+      supabase.from('dish_ingredients').select('dish_id, product_id, gross, net, unit').in('dish_id', dishIdsKey.split(',').map(Number)).range(f, t),
+    )
+      .then((r) => !cancelled && setMenuIngs(r))
+      .catch(() => {
+        /* не критично для меню */
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [dishIdsKey])
   useEffect(() => {
     supabase.from('app_settings').select('value').eq('key', 'price_store').maybeSingle().then(({ data }) => data?.value && setCalcStore(data.value))
   }, [])
+  const menuLines = useMemo<CostLine[]>(
+    () =>
+      menuIngs
+        .filter((i) => items[i.dish_id] !== undefined)
+        .map((i) => {
+          const q = num(items[i.dish_id])
+          return { product_id: i.product_id, unit: i.unit, gross: Number(i.gross) * q, net: Number(i.net) * q }
+        }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [menuIngs, items],
+  )
+
   if (error && !order)
     return (
       <div className="page">
@@ -215,6 +245,7 @@ export default function OrderEdit() {
             ''
           )}
         </div>
+        <StoreTotals lines={menuLines} exclude={calcStore} />
       </div>
       <div className="stat">
         <div className="k">На 1 гостя</div>
@@ -620,6 +651,7 @@ function PurchaseTab({ order }: { order: Order }) {
   const srcCount = new Map<string, number>()
   for (const p of prices.values()) if (p.price_source) srcCount.set(p.price_source, (srcCount.get(p.price_source) ?? 0) + 1)
   const calcSrc = [...srcCount.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? ''
+  const purchaseLines = rows.map((r) => ({ product_id: r.product_id, unit: r.unit, gross: Number(r.gross_total), net: Number(r.net_total) }))
   const unitPrice = (r: PurchaseRow) => {
     const p = prices.get(r.product_id)
     if (!p) return null
@@ -638,7 +670,12 @@ function PurchaseTab({ order }: { order: Order }) {
       ])
       const m = new Map<number, Record<string, StorePrice>>()
       for (const x of list) m.set(x.product_id, { ...(m.get(x.product_id) ?? {}), [x.store]: x })
-      const stores = [...STORES, ...(list.some((x) => x.store === 'Вручну') ? ['Вручну'] : [])]
+      // «Середня» — середнє арифметичне цін магазинів (без ручних), як у режимі розрахунку «Середня по магазинах»
+      for (const [id, rec] of m) {
+        const a = averagePrice(rec, STORES, id)
+        if (a) rec['Середня'] = a
+      }
+      const stores = [...STORES, 'Середня', ...(list.some((x) => x.store === 'Вручну') ? ['Вручну'] : [])]
       await exportPurchaseXlsx({ order, rows: ordered, category: cat, calc: prices, storePrices: m, stores, calcStore: st?.value ?? calcSrc })
     } catch (e) {
       toast(`Не вдалося створити Excel: ${errText(e)}`, 'err')
@@ -675,6 +712,7 @@ function PurchaseTab({ order }: { order: Order }) {
           <div className="k">Вартість закупки</div>
           <div className="v">{uah(totalCost)}</div>
           <div className="kbzv">{noPrice ? <span className="warn-text">без ціни: {noPrice}</span> : pricedAt ? `ціни ${calcSrc} на ${pricedAt}` : ''}</div>
+          <StoreTotals lines={purchaseLines} exclude={calcSrc} />
         </div>
         <div className="stat">
           <div className="k">{order.guests ? 'На 1 гостя' : 'Залишилось купити'}</div>
