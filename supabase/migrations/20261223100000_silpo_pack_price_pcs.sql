@@ -17,4 +17,11 @@ update public.product_prices pp
    and p.name not in ('Круасан', 'Круасан (шт)');
 
 -- ціна для розрахунку — за поточним магазином (з резервами), щоб зміна потрапила й у products
-select private.apply_price_store_core(coalesce((select value from public.app_settings where key = 'price_store'), 'METRO'), true);
+-- (на порожній базі, напр. при розгортанні копії до завантаження даних, перерахунок пропускається)
+do $$
+declare v_store text := coalesce((select value from public.app_settings where key = 'price_store'), 'METRO');
+begin
+  if v_store = 'Середня' or exists (select 1 from public.product_prices where store = v_store) then
+    perform private.apply_price_store_core(v_store, true);
+  end if;
+end $$;
